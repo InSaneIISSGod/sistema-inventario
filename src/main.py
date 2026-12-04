@@ -22,6 +22,15 @@ def registrar(inventario, codigo, nombre, precio, existencia):
     return producto
 
 
+def actualizar_existencia(inventario, codigo, cantidad):
+    """Suma (o resta, si es negativa) la cantidad indicada a la existencia de un producto."""
+    producto = buscar_por_codigo(inventario, codigo)
+    if producto is None:
+        raise ValueError(f"No existe un producto con el código {codigo}.")
+    producto.existencia = producto.existencias + int(cantidad)
+    return producto
+
+
 def consultar(inventario):
     """Muestra todos los productos registrados."""
     if not inventario:
@@ -39,7 +48,8 @@ def menu():
         print("1. Registrar producto")
         print("2. Consultar productos")
         print("3. Buscar producto por nombre")
-        print("4. Salir")
+        print("4. Actualizar existencia")
+        print("5. Salir")
         try:
             opcion = input("Opción: ").strip()
             if opcion == "1":
@@ -52,6 +62,10 @@ def menu():
                 encontrados = buscar_por_nombre(inventario, input("Nombre a buscar: "))
                 consultar(encontrados)
             elif opcion == "4":
+                producto = actualizar_existencia(inventario, input("Código: "),
+                                                 input("Cantidad a sumar (negativa para restar): "))
+                print(f"Nueva existencia de {producto.nombre}: {producto.existencia}")
+            elif opcion == "5":
                 print("Hasta luego.")
                 break
             else:
@@ -69,6 +83,7 @@ def demo():
     registrar(inventario, "P002", "Mouse", 180, 5)
     print("Sistema de Inventario - verificación")
     print(f"Productos registrados: {len(inventario)}")
+    actualizar_existencia(inventario, "P001", 5)
     consultar(inventario)
     encontrados = buscar_por_nombre(inventario, "mouse")
     print(f"Búsqueda 'mouse': {[p.nombre for p in encontrados]}")
