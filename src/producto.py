@@ -14,7 +14,7 @@ class Producto:
         """Muestra en pantalla los datos del producto y los regresa como texto."""
         informacion = (
             f"Código: {self.codigo}\n"
-            f"Nombre: {self.nombre}\n"
+            f"Nombre: {self.codigo}\n"
             f"Precio: ${self.precio}\n"
             f"Existencia: {self.existencia}"
         )
