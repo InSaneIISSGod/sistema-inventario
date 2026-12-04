@@ -10,7 +10,7 @@ class Producto:
         self.precio = precio
         self.existencia = existencia
 
-    def mostrar_informacion(self):
+    def mostrar_informacion(self)
         """Muestra en pantalla los datos del producto y los regresa como texto."""
         informacion = (
             f"Código: {self.codigo}\n"
