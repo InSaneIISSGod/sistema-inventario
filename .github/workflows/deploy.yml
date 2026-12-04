@@ -1,0 +1,117 @@
+name: Despliegue del Sistema de Inventario
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version liberada que se desplegara (tag)'
+        required: true
+        default: 'v1.0.2'
+      version_anterior:
+        description: 'Version estable que se recupera si el despliegue falla (opcional)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    # Entorno de destino: servidor Linux con acceso por SSH.
+    # Se levanta como contenedor durante la ejecucion porque no es posible
+    # instalar maquinas virtuales en el equipo de desarrollo.
+    services:
+      servidor:
+        image: lscr.io/linuxserver/openssh-server:latest
+        ports:
+          - 2222:2222
+        env:
+          USER_NAME: ${{ secrets.DEPLOY_USER }}
+          PUBLIC_KEY: ${{ secrets.DEPLOY_PUBLIC_KEY }}
+          SUDO_ACCESS: 'true'
+          PASSWORD_ACCESS: 'false'
+
+    env:
+      VERSION: ${{ inputs.version }}
+      ANTERIOR: ${{ inputs.version_anterior }}
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+
+    steps:
+      - name: Descargar version liberada
+        uses: robinraju/release-downloader@v1
+        with:
+          repository: ${{ github.repository }}
+          tag: ${{ inputs.version }}
+          fileName: sistema-inventario-${{ inputs.version }}.zip
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Descargar version anterior (respaldo)
+        if: inputs.version_anterior != ''
+        uses: robinraju/release-downloader@v1
+        with:
+          repository: ${{ github.repository }}
+          tag: ${{ inputs.version_anterior }}
+          fileName: sistema-inventario-${{ inputs.version_anterior }}.zip
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Configurar conexion SSH
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          cat > ~/.ssh/config <<EOF
+          Host destino
+            HostName $DEPLOY_HOST
+            User $DEPLOY_USER
+            Port $DEPLOY_PORT
+            IdentityFile ~/.ssh/deploy_key
+            StrictHostKeyChecking accept-new
+          EOF
+          for i in $(seq 1 30); do
+            if ssh -o ConnectTimeout=3 destino true 2>/dev/null; then break; fi
+            echo "Esperando al servidor..."
+            sleep 3
+          done
+          ssh destino 'echo "Conexion SSH establecida con $(hostname) como $(whoami)"'
+
+      - name: Preparar entorno de destino
+        run: |
+          ssh destino 'sudo apk add --no-cache python3 unzip > /dev/null && python3 --version && mkdir -p ~/sistema-inventario && echo "Directorio listo: ~/sistema-inventario"'
+
+      - name: Transferir paquete al servidor
+        run: |
+          ls -l sistema-inventario-*.zip
+          scp sistema-inventario-*.zip destino:sistema-inventario/
+          ssh destino 'ls -l ~/sistema-inventario'
+
+      - name: Desplegar version en el servidor
+        run: |
+          ssh destino "cd ~/sistema-inventario && mkdir -p version-$VERSION && unzip -o -q sistema-inventario-$VERSION.zip -d version-$VERSION && ln -sfn version-$VERSION actual && echo 'Version activa:' \$(readlink actual) && ls -R actual"
+
+      - name: Verificar el despliegue
+        run: |
+          ssh destino 'cd ~/sistema-inventario/actual && python3 src/main.py --demo'
+
+      - name: Recuperar version anterior
+        if: failure() && inputs.version_anterior != ''
+        run: |
+          echo "La version $VERSION no paso la verificacion. Recuperando $ANTERIOR..."
+          ssh destino "cd ~/sistema-inventario && mkdir -p version-$ANTERIOR && unzip -o -q sistema-inventario-$ANTERIOR.zip -d version-$ANTERIOR && ln -sfn version-$ANTERIOR actual && echo 'Version activa:' \$(readlink actual)"
+          ssh destino 'cd ~/sistema-inventario/actual && python3 src/main.py --demo'
+
+      - name: Resumen del despliegue
+        if: always()
+        run: |
+          ACTIVA=$(ssh destino 'readlink ~/sistema-inventario/actual' 2>/dev/null || echo "ninguna")
+          {
+            echo "### Despliegue del Sistema de Inventario"
+            echo "- Version solicitada: \`$VERSION\`"
+            echo "- Version de respaldo: \`${ANTERIOR:-ninguna}\`"
+            echo "- Version activa en el servidor: \`$ACTIVA\`"
+          } >> "$GITHUB_STEP_SUMMARY"
